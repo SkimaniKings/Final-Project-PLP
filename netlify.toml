@@ -13,6 +13,9 @@
 
 
 [[plugins]]
+  package = "@netlify/plugin-nextjs"
+
+[[plugins]]
   package = "@netlify/plugin-lighthouse"
 
 # Handle Next.js image optimization requests
