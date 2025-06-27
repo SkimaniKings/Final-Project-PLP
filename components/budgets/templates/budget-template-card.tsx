@@ -61,6 +61,7 @@ export function BudgetTemplateCard({ template, isSelected, onSelect }: BudgetTem
             Income Range: ${template.recommendedIncome.min.toLocaleString()} - $
             {template.recommendedIncome.max.toLocaleString()}
           </div>
+          {/* Tags */}
           <div className="flex flex-wrap gap-1 mt-2">
             {template.tags.map(tag => (
               <Badge key={tag} variant="secondary" className="text-xs">
@@ -68,6 +69,24 @@ export function BudgetTemplateCard({ template, isSelected, onSelect }: BudgetTem
               </Badge>
             ))}
           </div>
+          {/* Category allocation preview */}
+          {template.categories && template.categories.length > 0 && (
+            <div className="mt-3 space-y-1 text-xs">
+              {template.categories.slice(0, 4).map(cat => {
+                // @ts-ignore – template data may include percentage
+                const percent = (cat.percentage ?? template.defaultAllocation?.[cat.name] ?? 0) as number
+                return (
+                  <div key={cat.name} className="flex justify-between">
+                    <span>{cat.name}</span>
+                    <span className="font-medium">{percent}%</span>
+                  </div>
+                )
+              })}
+              {template.categories.length > 4 && (
+                <div className="italic text-muted-foreground">+ {template.categories.length - 4} more</div>
+              )}
+            </div>
+          )}
         </div>
       </CardContent>
     </Card>

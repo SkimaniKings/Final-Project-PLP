@@ -1,6 +1,9 @@
 import type { BudgetTemplate } from "@/types/budget"
+import { LIFESTYLE_TEMPLATES } from "./templates/lifestyle"
+import { LIFE_EVENT_TEMPLATES } from "./templates/life-events"
 
-export const BUDGET_TEMPLATES: BudgetTemplate[] = [
+// Combine all templates (core, lifestyle, life events), but deduplicate by id (keep last occurrence, i.e., enhanced wins)
+const coreTemplates: BudgetTemplate[] = [
   {
     id: "wedding",
     name: "Wedding Planning",
@@ -222,6 +225,16 @@ export const BUDGET_TEMPLATES: BudgetTemplate[] = [
     tags: ["home", "real-estate", "moving"],
   },
 ]
+
+const combinedTemplates: BudgetTemplate[] = [
+  ...coreTemplates,
+  ...LIFESTYLE_TEMPLATES,
+  ...LIFE_EVENT_TEMPLATES,
+]
+
+export const BUDGET_TEMPLATES: BudgetTemplate[] = Array.from(
+  new Map(combinedTemplates.map(t => [t.id, t])).values()
+)
 
 export function calculateTemplateAmounts(template: BudgetTemplate, totalBudget: number): BudgetTemplate {
   const calculatedTemplate = { ...template }

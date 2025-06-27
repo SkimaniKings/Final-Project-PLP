@@ -4,36 +4,35 @@ export type BudgetRole = "owner" | "editor" | "viewer"
 
 // Database schema interfaces
 export interface Budget {
-  id: string
-  user_id: string
-  name: string
-  description?: string
-  model: BudgetModelType
-  start_date: string
-  end_date: string
-  is_active: boolean
-  created_at: string
-  updated_at: string
-  // Additional fields for UI
-  categories?: BudgetCategory[]
-  income?: number
-  total_allocated?: number
+  id: string;
+  user_id: string;
+  name: string;
+  description?: string;
+  model: BudgetModelType;
+  start_date: string;
+  end_date: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  is_template?: boolean;
+  template_id?: string;
+  categories?: BudgetCategory[];
+  total_allocated?: number;
+  categories_count?: number;
+  income?: number;
+  amount: number;
 }
 
 export interface BudgetCategory {
-  id?: string
-  budget_id?: string
-  name: string
-  description?: string
-  parent_category_id?: string | null
-  created_at?: string
-  updated_at?: string
-  // Additional fields for UI
-  amount?: number
-  amount_allocated?: number
-  percentage?: number
-  subcategories?: BudgetCategory[]
-  items?: BudgetItem[]
+  id: string;
+  budget_id: string;
+  category_id: string;
+  parent_category_id: string | null;
+  amount_allocated: number;
+  name?: string;
+  color?: string;
+  subcategories?: BudgetCategory[];
+  items?: BudgetItem[];
 }
 
 export interface BudgetItem {

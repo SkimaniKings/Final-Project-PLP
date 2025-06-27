@@ -1,7 +1,6 @@
 "use client"
 
 import type React from "react"
-
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -26,7 +25,6 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { formatCurrency, formatDate } from "@/lib/utils/formatting"
 import { createBudgetCategory, updateBudgetCategory, deleteBudgetCategory } from "@/app/actions/budgets"
 import { useToast } from "@/hooks/use-toast"
@@ -46,16 +44,6 @@ interface BudgetCategory {
   category_id: string
   amount_allocated: number
   categories?: Category
-  percentage?: number
-  name?: string
-}
-
-interface BudgetItem {
-  id: string
-  category_id: string
-  amount: number | string
-  actual_amount: number
-  notes?: string
 }
 
 interface Budget {
@@ -66,22 +54,7 @@ interface Budget {
   end_date: string | null
   created_at: string
   updated_at: string | null
-  budget_categories: BudgetCategory[] | null
-  budget_category: BudgetCategory[] | null
-  // These fields will be calculated
-  total_allocated?: number
-  categories?: {
-    id: string
-    name: string
-    amount?: number
-    items?: BudgetItem[]
-    subcategories?: {
-      id: string
-      name: string
-      amount?: number
-      items?: BudgetItem[]
-    }[]
-  }[]
+  budget_categories: (BudgetCategory & { categories?: Category })[] | null
 }
 
 interface BudgetDetailProps {
@@ -90,62 +63,60 @@ interface BudgetDetailProps {
 }
 
 export function BudgetDetail({ budget, categories }: BudgetDetailProps) {
+  // Recursive renderer for JSONB nested categories
+  function renderJsonCategories(jsonCategories: any[], level = 0) {
+    if (!Array.isArray(jsonCategories) || jsonCategories.length === 0) return null;
+    return (
+      <div className={level === 0 ? "space-y-3" : "ml-4 pl-2 border-l space-y-2 mt-2"}>
+        {jsonCategories.map((cat, idx) => (
+          <div key={cat.id || idx}>
+            <div className="flex justify-between items-center">
+              <span className="font-medium">{cat.name}</span>
+              <span className="font-mono text-sm">{formatCurrency(cat.amount)}</span>
+            </div>
+            {cat.subcategories && cat.subcategories.length > 0 && renderJsonCategories(cat.subcategories, level + 1)}
+          </div>
+        ))}
+      </div>
+    );
+  }
   const router = useRouter()
   const { toast } = useToast()
   const [isAddCategoryDialogOpen, setIsAddCategoryDialogOpen] = useState(false)
   const [isEditCategoryDialogOpen, setIsEditCategoryDialogOpen] = useState(false)
   const [isDeleteCategoryDialogOpen, setIsDeleteCategoryDialogOpen] = useState(false)
   const [selectedCategory, setSelectedCategory] = useState<BudgetCategory | null>(null)
-  const [formData, setFormData] = useState<{
-    category_id?: string
-    amount_allocated: number
-  }>({
-    category_id: "",
-    amount_allocated: 0,
-  })
+  const [formData, setFormData] = useState<{ category_id?: string; amount_allocated: number }>({ amount_allocated: 0 })
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  // Filter out categories that are already in the budget
+  const [displayedCategories, setDisplayedCategories] = useState<BudgetCategory[]>(budget.budget_categories || [])
+
   const availableCategories = categories.filter(
     (category) =>
       !category.is_income &&
-      !budget.budget_categories?.some((budgetCategory) => budgetCategory.category_id === category.id),
+      !displayedCategories.some((bc) => bc.category_id === category.id)
   )
 
-  // Calculate total allocated amount from budget items in categories and subcategories
-  const calculateTotalAllocated = () => {
-    if (budget.categories && budget.categories.length > 0) {
-      return budget.categories.reduce((sum, category) => {
-        // Get amount from category items
-        const categoryAmount = category.items?.reduce(
-          (itemSum, item) => itemSum + (parseFloat(item.amount as string) || 0), 0
-        ) || 0;
-        
-        // Get amount from subcategory items
-        const subcategoryAmount = category.subcategories?.reduce((subSum, subCat) => {
-          const subCatAmount = subCat.items?.reduce(
-            (subItemSum, item) => subItemSum + (parseFloat(item.amount as string) || 0), 0
-          ) || 0;
-          return subSum + subCatAmount;
-        }, 0) || 0;
-        
-        return sum + categoryAmount + subcategoryAmount;
-      }, 0);
-    } else if (budget.budget_categories) {
-      // Fall back to budget_categories if available
-      return budget.budget_categories.reduce((sum, category) => sum + (category.amount_allocated || 0), 0);
-    }
-    return 0;
-  };
-  
-  const totalAllocated = budget.total_allocated || calculateTotalAllocated();
-  const totalBudgetAmount = totalAllocated; // Use total allocated as the budget amount
-  const remainingBudget = 0; // Since all money is allocated, remaining is 0
-  const allocationPercentage = 100; // All money is allocated
+  const hasJsonCategories = Array.isArray((budget as any).categories) && (budget as any).categories.length > 0;
+
+  // Recursively sum amounts in JSONB categories
+  function sumJsonCategories(categories: any[]): number {
+    if (!Array.isArray(categories)) return 0;
+    return categories.reduce(
+      (sum, cat) =>
+        sum + (Number(cat.amount) || 0) + (cat.subcategories ? sumJsonCategories(cat.subcategories) : 0),
+      0
+    );
+  }
+
+  // Compute total allocated amount for this budget
+  const totalAllocated = hasJsonCategories
+    ? sumJsonCategories((budget as any).categories)
+    : displayedCategories.reduce((sum, cat) => sum + (cat.amount_allocated || 0), 0);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target
-    setFormData({ ...formData, [name]: name === "amount_allocated" ? Number.parseFloat(value) : value })
+    setFormData({ ...formData, [name]: name === "amount_allocated" ? parseFloat(value) || 0 : value })
   }
 
   const handleSelectChange = (value: string) => {
@@ -154,41 +125,22 @@ export function BudgetDetail({ budget, categories }: BudgetDetailProps) {
 
   const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!formData.category_id) return
+
     setIsSubmitting(true)
-
     try {
-      const formDataObj = new FormData()
-      formDataObj.append("budget_id", budget.id)
-      
-      // Get the selected category
-      const selectedCategory = categories.find(cat => cat.id === formData.category_id)
-      if (!selectedCategory) {
-        throw new Error("Selected category not found")
-      }
-      
-      // Include both category_id and name in the form data
-      formDataObj.append("category_id", formData.category_id || "")
-      formDataObj.append("name", selectedCategory.name)
-      formDataObj.append("amount_allocated", formData.amount_allocated.toString())
-
-      await createBudgetCategory(formDataObj)
-
-      setIsAddCategoryDialogOpen(false)
-      setFormData({ category_id: "", amount_allocated: 0 })
-
-      toast({
-        title: "Category added",
-        description: "The category has been added to the budget.",
+      const newCategory = await createBudgetCategory({
+        budget_id: budget.id,
+        category_id: formData.category_id,
+        amount_allocated: formData.amount_allocated,
       })
-
-      router.refresh()
+      setDisplayedCategories([...displayedCategories, newCategory])
+      toast({ title: "Category added", description: "The category has been added to the budget." })
+      setIsAddCategoryDialogOpen(false)
+      setFormData({ amount_allocated: 0, category_id: undefined })
     } catch (error) {
       console.error("Error adding category:", error)
-      toast({
-        title: "Error",
-        description: "Failed to add category. Please try again.",
-        variant: "destructive",
-      })
+      toast({ title: "Error", description: "Failed to add category. Please try again.", variant: "destructive" })
     } finally {
       setIsSubmitting(false)
     }
@@ -196,63 +148,40 @@ export function BudgetDetail({ budget, categories }: BudgetDetailProps) {
 
   const handleUpdateCategory = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!selectedCategory) return
+
     setIsSubmitting(true)
-
     try {
-      if (selectedCategory) {
-        const formDataObj = new FormData()
-        formDataObj.append("amount_allocated", formData.amount_allocated.toString())
-        formDataObj.append("budget_id", budget.id)
-
-        await updateBudgetCategory(selectedCategory.id, formDataObj)
-
-        setIsEditCategoryDialogOpen(false)
-        setSelectedCategory(null)
-        setFormData({ category_id: "", amount_allocated: 0 })
-
-        toast({
-          title: "Category updated",
-          description: "The category allocation has been updated.",
-        })
-
-        router.refresh()
-      }
+      const updatedCategory = await updateBudgetCategory(selectedCategory.id, {
+        amount_allocated: formData.amount_allocated,
+      })
+      setDisplayedCategories(
+        displayedCategories.map((c) => (c.id === updatedCategory.id ? updatedCategory : c))
+      )
+      toast({ title: "Category updated", description: "The category allocation has been updated." })
+      setIsEditCategoryDialogOpen(false)
+      setSelectedCategory(null)
     } catch (error) {
       console.error("Error updating category:", error)
-      toast({
-        title: "Error",
-        description: "Failed to update category. Please try again.",
-        variant: "destructive",
-      })
+      toast({ title: "Error", description: "Failed to update category. Please try again.", variant: "destructive" })
     } finally {
       setIsSubmitting(false)
     }
   }
 
   const handleDeleteCategory = async () => {
+    if (!selectedCategory) return
+
     setIsSubmitting(true)
-
     try {
-      if (selectedCategory) {
-        await deleteBudgetCategory(budget.id, selectedCategory.id)
-
-        setIsDeleteCategoryDialogOpen(false)
-        setSelectedCategory(null)
-
-        toast({
-          title: "Category removed",
-          description: "The category has been removed from the budget.",
-        })
-
-        router.refresh()
-      }
+      await deleteBudgetCategory(selectedCategory.id)
+      setDisplayedCategories(displayedCategories.filter((c) => c.id !== selectedCategory.id))
+      toast({ title: "Category removed", description: "The category has been removed from the budget." })
+      setIsDeleteCategoryDialogOpen(false)
+      setSelectedCategory(null)
     } catch (error) {
       console.error("Error deleting category:", error)
-      toast({
-        title: "Error",
-        description: "Failed to remove category. Please try again.",
-        variant: "destructive",
-      })
+      toast({ title: "Error", description: "Failed to remove category. Please try again.", variant: "destructive" })
     } finally {
       setIsSubmitting(false)
     }
@@ -260,11 +189,7 @@ export function BudgetDetail({ budget, categories }: BudgetDetailProps) {
 
   const openEditDialog = (category: BudgetCategory) => {
     setSelectedCategory(category)
-    // Ensure amount_allocated is a valid number, defaulting to 0 if it's NaN
-    const amount = typeof category.amount_allocated === 'number' && !isNaN(category.amount_allocated) 
-      ? category.amount_allocated 
-      : 0
-    setFormData({ amount_allocated: amount })
+    setFormData({ amount_allocated: category.amount_allocated })
     setIsEditCategoryDialogOpen(true)
   }
 
@@ -273,202 +198,137 @@ export function BudgetDetail({ budget, categories }: BudgetDetailProps) {
     setIsDeleteCategoryDialogOpen(true)
   }
 
+
+  // Recursively sum amounts in JSONB categories
+  function sumJsonCategories(categories: any[]): number {
+    if (!Array.isArray(categories)) return 0;
+    return categories.reduce(
+      (sum, cat) =>
+        sum + (Number(cat.amount) || 0) + (cat.subcategories ? sumJsonCategories(cat.subcategories) : 0),
+      0
+    );
+  }
+
+
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{budget.name}</h1>
         <p className="text-muted-foreground mt-2">
-          Budget period: {formatDate(new Date(budget.start_date))} to {formatDate(new Date(budget.end_date))}
+          Budget period: {formatDate(new Date(budget.start_date))} to {budget.end_date ? formatDate(new Date(budget.end_date)) : 'Present'}
         </p>
       </div>
 
-      <Card>
+      <Card className="w-full max-w-2xl mx-auto">
         <CardHeader>
           <CardTitle>Budget Overview</CardTitle>
-          <CardDescription>Total budget: {formatCurrency(totalAllocated)}</CardDescription>
+          <CardDescription>Total amount allocated across all categories.</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-2">
-            <div className="flex justify-between text-sm">
-              <span>Allocated: {formatCurrency(totalAllocated)}</span>
-              <span>Remaining: {formatCurrency(remainingBudget)}</span>
-            </div>
-            <Progress value={allocationPercentage} className="h-2" />
+        <CardContent>
+          <div className="flex justify-between items-center mb-2">
+            <span className="font-semibold">Total Allocated</span>
+            <span className="font-bold">{formatCurrency(totalAllocated)}</span>
+          </div>
+          <Progress value={budget.amount ? (totalAllocated / budget.amount) * 100 : 0} />
+          <div className="mt-6">
+            <Button onClick={() => setIsAddCategoryDialogOpen(true)} variant="outline">
+              Add Category Allocation
+            </Button>
+          </div>
+          <div className="mt-8">
+            <h3 className="font-semibold mb-2">Category Breakdown</h3>
+            {hasJsonCategories ? (
+              renderJsonCategories((budget as any).categories)
+            ) : (
+              displayedCategories.length > 0 ? (
+                <div className="space-y-3">
+                  {displayedCategories.map((cat) => (
+                    <div key={cat.id} className="flex justify-between items-center">
+                      <span>{cat.categories?.name || categories.find(c => c.id === cat.category_id)?.name}</span>
+                      <span className="font-mono text-sm">{formatCurrency(cat.amount_allocated)}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-muted-foreground">No categories defined for this budget.</div>
+              )
+            )}
           </div>
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <div>
-            <CardTitle>Category Allocations</CardTitle>
-            <CardDescription>Manage how your budget is allocated across categories</CardDescription>
-          </div>
-          <Button onClick={() => setIsAddCategoryDialogOpen(true)} disabled={availableCategories.length === 0}>
-            Add Category
-          </Button>
-        </CardHeader>
-        <CardContent>
-          {/* Display categories and subcategories with allocations */}
-          {budget.categories && budget.categories.length > 0 ? (
-            <div className="space-y-6">
-              {budget.categories.map(category => {
-                // Calculate category amount
-                const categoryAmount = category.items?.reduce(
-                  (sum, item) => sum + (parseFloat(item.amount as string) || 0), 0
-                ) || category.amount || 0;
-                
-                // Calculate category percentage
-                const categoryPercentage = totalAllocated > 0 ? (categoryAmount / totalAllocated) * 100 : 0;
-                
-                return (
-                  <div key={category.id} className="space-y-3">
-                    <div className="flex justify-between items-center">
-                      <div className="flex items-center">
-                        <div
-                          className="h-4 w-4 rounded-full mr-2"
-                          style={{ backgroundColor: "#6E56CF" }}
-                        />
-                        <span className="font-medium">{category.name}</span>
-                      </div>
-                      <div className="text-right">
-                        <div>{formatCurrency(categoryAmount)}</div>
-                        <div className="text-sm text-muted-foreground">{categoryPercentage.toFixed(1)}% of total</div>
-                      </div>
-                    </div>
-                    
-                    <Progress value={categoryPercentage} className="h-2" />
-                    
-                    {/* Display subcategories if they exist */}
-                    {category.subcategories && category.subcategories.length > 0 && (
-                      <div className="pl-6 space-y-3 mt-2 border-l-2 border-muted">
-                        {category.subcategories.map(subcategory => {
-                          // Calculate subcategory amount
-                          const subcategoryAmount = subcategory.items?.reduce(
-                            (sum, item) => sum + (parseFloat(item.amount as string) || 0), 0
-                          ) || subcategory.amount || 0;
-                          
-                          // Calculate subcategory percentage relative to parent category
-                          const subcategoryPercentage = categoryAmount > 0 ? (subcategoryAmount / categoryAmount) * 100 : 0;
-                          
-                          return (
-                            <div key={subcategory.id} className="space-y-1">
-                              <div className="flex justify-between items-center">
-                                <div className="flex items-center">
-                                  <div
-                                    className="h-3 w-3 rounded-full mr-2"
-                                    style={{ backgroundColor: "#9E8CFC" }}
-                                  />
-                                  <span className="text-sm">{subcategory.name}</span>
-                                </div>
-                                <div className="text-right">
-                                  <div className="text-sm">{formatCurrency(subcategoryAmount)}</div>
-                                  <div className="text-xs text-muted-foreground">{subcategoryPercentage.toFixed(1)}% of {category.name}</div>
-                                </div>
-                              </div>
-                              <Progress value={subcategoryPercentage} className="h-1.5" />
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ) : budget.budget_categories && budget.budget_categories.length > 0 ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Category</TableHead>
-                  <TableHead>Allocated Amount</TableHead>
-                  <TableHead>Percentage</TableHead>
-                  <TableHead className="w-[100px]">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {budget.budget_categories.map((category) => (
-                  <TableRow key={category.id}>
-                    <TableCell>
-                      <div className="flex items-center">
-                        <div
-                          className="h-4 w-4 rounded-full mr-2"
-                          style={{ backgroundColor: category.categories?.color || "#6E56CF" }}
-                        />
-                        {category.name || category.categories?.name || "Unnamed Category"}
-                      </div>
-                    </TableCell>
-                    <TableCell>{formatCurrency(category.amount_allocated)}</TableCell>
-                    <TableCell>{category.percentage?.toFixed(1)}%</TableCell>
-                    <TableCell>
-                      <div className="flex space-x-2">
-                        <Button variant="ghost" size="sm" onClick={() => openEditDialog(category)}>
-                          Edit
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-red-500 hover:text-red-700"
-                          onClick={() => openDeleteDialog(category)}
-                        >
-                          Remove
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : (
-            <div className="text-center py-6 text-muted-foreground">
-              No categories allocated yet.
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {displayedCategories.map((budgetCategory) => {
+          const categoryInfo = budgetCategory.categories || categories.find((c) => c.id === budgetCategory.category_id)
+          const percentage = totalAllocated > 0 ? (budgetCategory.amount_allocated / totalAllocated) * 100 : 0
+
+          return (
+            <Card key={budgetCategory.id}>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">{categoryInfo?.name || "Unnamed Category"}</CardTitle>
+                <div
+                  className="h-4 w-4 rounded-full"
+                  style={{ backgroundColor: categoryInfo?.color || "#ccc" }}
+                />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{formatCurrency(budgetCategory.amount_allocated)}</div>
+                <p className="text-xs text-muted-foreground">{percentage.toFixed(1)}% of total allocated</p>
+                <div className="mt-4 flex space-x-2">
+                  <Button variant="outline" size="sm" onClick={() => openEditDialog(budgetCategory)}>
+                    Edit
+                  </Button>
+                  <Button variant="destructive" size="sm" onClick={() => openDeleteDialog(budgetCategory)}>
+                    Delete
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          )
+        })}
+      </div>
 
       {/* Add Category Dialog */}
       <Dialog open={isAddCategoryDialogOpen} onOpenChange={setIsAddCategoryDialogOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Add Category to Budget</DialogTitle>
-            <DialogDescription>Allocate a portion of your budget to a category.</DialogDescription>
+            <DialogDescription>Select a category and allocate an amount.</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleAddCategory}>
             <div className="grid gap-4 py-4">
               <div className="grid gap-2">
-                <label htmlFor="category" className="text-sm font-medium">
+                <label htmlFor="category-select" className="text-sm font-medium">
                   Category
                 </label>
-                <Select value={formData.category_id} onValueChange={handleSelectChange}>
-                  <SelectTrigger>
+                <Select onValueChange={handleSelectChange} required>
+                  <SelectTrigger id="category-select">
                     <SelectValue placeholder="Select a category" />
                   </SelectTrigger>
                   <SelectContent>
-                    {availableCategories.map((category) => (
-                      <SelectItem key={category.id} value={category.id}>
-                        {category.name}
+                    {availableCategories.map((cat) => (
+                      <SelectItem key={cat.id} value={cat.id}>
+                        {cat.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
               <div className="grid gap-2">
-                <label htmlFor="amount" className="text-sm font-medium">
+                <label htmlFor="add-amount" className="text-sm font-medium">
                   Amount
                 </label>
                 <Input
-                  id="amount"
+                  id="add-amount"
                   name="amount_allocated"
                   type="number"
                   step="0.01"
                   min="0"
-                  max={remainingBudget + (selectedCategory?.amount_allocated || 0)}
+                  placeholder="0.00"
                   value={formData.amount_allocated}
                   onChange={handleInputChange}
                   required
                 />
-                <p className="text-sm text-muted-foreground">Remaining budget: {formatCurrency(remainingBudget)}</p>
               </div>
             </div>
             <DialogFooter>
@@ -499,17 +359,7 @@ export function BudgetDetail({ budget, categories }: BudgetDetailProps) {
             <div className="grid gap-4 py-4">
               <div className="grid gap-2">
                 <label className="text-sm font-medium">Category</label>
-                <div className="flex items-center">
-                  {selectedCategory && (
-                    <>
-                      <div
-                        className="h-4 w-4 rounded-full mr-2"
-                        style={{ backgroundColor: selectedCategory.categories?.color }}
-                      />
-                      {selectedCategory.name}
-                    </>
-                  )}
-                </div>
+                <p className="font-semibold">{selectedCategory?.categories?.name || categories.find(c => c.id === selectedCategory?.category_id)?.name}</p>
               </div>
               <div className="grid gap-2">
                 <label htmlFor="edit-amount" className="text-sm font-medium">
@@ -521,14 +371,10 @@ export function BudgetDetail({ budget, categories }: BudgetDetailProps) {
                   type="number"
                   step="0.01"
                   min="0"
-                  max={remainingBudget + (selectedCategory?.amount_allocated || 0)}
                   value={formData.amount_allocated}
                   onChange={handleInputChange}
                   required
                 />
-                <p className="text-sm text-muted-foreground">
-                  Remaining budget: {formatCurrency(remainingBudget + (selectedCategory?.amount_allocated || 0))}
-                </p>
               </div>
             </div>
             <DialogFooter>
@@ -557,7 +403,7 @@ export function BudgetDetail({ budget, categories }: BudgetDetailProps) {
               Are you sure you want to remove this category from the budget?
               {selectedCategory && (
                 <div className="mt-2 font-medium">
-                  {selectedCategory.name} - {formatCurrency(selectedCategory.amount_allocated)}
+                  {(selectedCategory.categories?.name || categories.find(c => c.id === selectedCategory.category_id)?.name)} - {formatCurrency(selectedCategory.amount_allocated)}
                 </div>
               )}
             </AlertDialogDescription>

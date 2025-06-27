@@ -640,6 +640,8 @@ export function BudgetCategoryForm({
     // Update the subcategory with the potentially adjusted values
     newCategories[categoryIndex].subcategories![subcategoryIndex] = updatedSubcategory;
     
+    // Do not automatically update parent amount. It should be independent.
+    // The UI can show warnings if sub-allocations exceed parent budget.
     setCategories(newCategories);
   };
 

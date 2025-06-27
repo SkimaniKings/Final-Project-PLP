@@ -1,7 +1,7 @@
 "use server"
 
 import { createServerSupabaseClient } from "@/lib/supabase/server"
-import { getCurrentUser } from "@/lib/auth/server"
+import { getAuthenticatedUser } from "@/lib/auth/server"
 import { redirect } from "next/navigation"
 import { revalidatePath } from "next/cache"
 import { v4 as uuidv4 } from "uuid"
@@ -27,10 +27,41 @@ export interface BudgetRecommendation {
   created_at: string
 }
 
+export interface TransactionWithCategory {
+  id: string
+  amount: number
+  date: string
+  is_income: boolean
+  category_id: string
+  categories: {
+    id: string
+    name: string
+    icon: string
+    color: string
+  } | null
+}
+
+export interface SpendingPattern {
+  category_id: string
+  category_name: string
+  average_amount: number
+  frequency: number
+  typical_day_of_month: number | undefined
+  monthly_spend: number
+}
+
+interface CategorySpendingDetails {
+  category_id: string
+  category_name: string
+  transactions: { amount: number; date: string }[]
+  total_amount: number
+  transaction_count: number
+}
+
 /**
  * Analyzes user's transaction history to identify spending patterns
  */
-async function analyzePastSpending(userId: string, months: number = 3) {
+async function analyzePastSpending(userId: string, months: number = 3): Promise<{ success: boolean; patterns: SpendingPattern[]; error?: string }> {
   try {
     const supabase = await createServerSupabaseClient()
     const startDate = new Date()
@@ -57,9 +88,11 @@ async function analyzePastSpending(userId: string, months: number = 3) {
     }
 
     // Group transactions by category
-    const categoryMap = new Map()
+    const categoryMap = new Map<string, CategorySpendingDetails>()
     
-    transactions.forEach(tx => {
+    // Use a type assertion to inform TypeScript of the expected data structure
+    const typedTransactions = transactions as unknown as TransactionWithCategory[];
+    typedTransactions.forEach((tx: TransactionWithCategory) => {
       if (tx.is_income) return // Skip income transactions for spending analysis
       
       const categoryId = tx.category_id
@@ -75,7 +108,7 @@ async function analyzePastSpending(userId: string, months: number = 3) {
         })
       }
       
-      const category = categoryMap.get(categoryId)
+      const category = categoryMap.get(categoryId)!
       category.transactions.push({
         amount: Math.abs(tx.amount),
         date: tx.date
@@ -85,8 +118,8 @@ async function analyzePastSpending(userId: string, months: number = 3) {
     })
 
     // Calculate patterns
-    const patterns = []
-    categoryMap.forEach(category => {
+    const patterns: SpendingPattern[] = []
+    for (const [categoryId, category] of categoryMap.entries()) {
       // Calculate average amount
       const avgAmount = category.total_amount / category.transaction_count
       
@@ -94,12 +127,12 @@ async function analyzePastSpending(userId: string, months: number = 3) {
       const frequency = category.transaction_count / months
       
       // Try to detect typical day of month for recurring expenses
-      let typicalDay = undefined
+      let typicalDay: number | undefined = undefined
       if (category.transactions.length >= 2) {
-        const days = category.transactions.map(t => new Date(t.date).getDate())
-        const dayFrequency = {}
+        const days = category.transactions.map((t: { date: string }) => new Date(t.date).getDate())
+        const dayFrequency: { [key: number]: number } = {}
         
-        days.forEach(day => {
+        days.forEach((day: number) => {
           dayFrequency[day] = (dayFrequency[day] || 0) + 1
         })
         
@@ -125,13 +158,30 @@ async function analyzePastSpending(userId: string, months: number = 3) {
         typical_day_of_month: typicalDay,
         monthly_spend: avgAmount * frequency
       })
-    })
+    }
 
     return { success: true, patterns }
   } catch (error) {
     console.error("Error in analyzePastSpending:", error)
-    return { success: false, error: error.message, patterns: [] }
+    const errorMessage = error instanceof Error ? error.message : "An unknown error occurred"
+    return { success: false, error: errorMessage, patterns: [] }
   }
+}
+
+/**
+ * Determines if a category is considered a "need" vs a "want"
+ */
+function getCategoryFloor(categoryName: string): number {
+  const name = categoryName.toLowerCase()
+  if (name.includes("rent") || name.includes("mortgage") || name.includes("housing")) return 1000
+  if (name.includes("groceries") || name.includes("food")) return 400
+  if (name.includes("utilities")) return 100
+  if (name.includes("transportation") || name.includes("gas") || name.includes("commute")) return 150
+  if (name.includes("healthcare") || name.includes("insurance")) return 200
+  if (name.includes("internet") || name.includes("phone")) return 80
+  if (name.includes("childcare")) return 500
+  if (name.includes("debt") || name.includes("loan") || name.includes("student loan")) return 100
+  return 0
 }
 
 /**
@@ -140,7 +190,8 @@ async function analyzePastSpending(userId: string, months: number = 3) {
 function isNeedCategory(categoryName: string) {
   const needCategories = [
     "rent", "mortgage", "housing", "utilities", "groceries", "food", "healthcare",
-    "insurance", "transportation", "debt", "loan", "education", "childcare"
+    "insurance", "transportation", "gas", "commute", "debt", "loan", "student loan",
+    "education", "childcare", "internet", "phone"
   ]
   
   return needCategories.some(need => 
@@ -151,7 +202,7 @@ function isNeedCategory(categoryName: string) {
 /**
  * Calculates a confidence score (0-1) for budget recommendations
  */
-function calculateConfidenceScore(pattern: any) {
+function calculateConfidenceScore(pattern: SpendingPattern): number {
   let score = 0.5 // Base score
 
   // Higher confidence for recurring expenses
@@ -170,7 +221,7 @@ function calculateConfidenceScore(pattern: any) {
 /**
  * Generates a human-readable explanation for a budget recommendation
  */
-function generateReasoning(pattern: any, modelContext: string) {
+function generateReasoning(pattern: SpendingPattern, modelContext: string): string {
   const monthly = pattern.monthly_spend
   const isRecurring = pattern.typical_day_of_month !== undefined
 
@@ -179,6 +230,8 @@ function generateReasoning(pattern: any, modelContext: string) {
   }
 
   switch (modelContext) {
+    case "floor":
+      return `Baseline allocation for essential needs. Historical spending was lower.`
     case "need":
       return `Essential expense with monthly average of $${monthly.toFixed(2)}`
     case "want":
@@ -200,7 +253,7 @@ export async function generateBudgetRecommendation(
   modelType: "traditional" | "zero-based" | "50-30-20" | "envelope"
 ) {
   try {
-    const user = await getCurrentUser()
+    const user = await getAuthenticatedUser()
     if (!user) {
       redirect("/login")
     }
@@ -210,7 +263,7 @@ export async function generateBudgetRecommendation(
     // Get spending patterns
     const { success, patterns, error } = await analyzePastSpending(userId)
     
-    if (!success) {
+    if (!success || !patterns) {
       return { success: false, error }
     }
     
@@ -222,36 +275,44 @@ export async function generateBudgetRecommendation(
     const savingsTarget = Math.max(monthlyIncome * 0.2, savingsPotential) // Target at least 20% savings
 
     // Initialize recommendation
-    const categories = []
-    const adjustments = []
-    let riskLevel = "medium"
+    const categories: BudgetCategory[] = []
+    const adjustments: string[] = []
+    let riskLevel: "low" | "medium" | "high" = "medium"
 
     // Generate category recommendations based on model type
     switch (modelType) {
       case "50-30-20":
         // 50% needs, 30% wants, 20% savings
-        const needs = patterns.filter(p => isNeedCategory(p.category_name))
-        const wants = patterns.filter(p => !isNeedCategory(p.category_name))
+        const needsPatterns = patterns.filter(p => isNeedCategory(p.category_name))
+        const wantsPatterns = patterns.filter(p => !isNeedCategory(p.category_name))
         
-        const needsBudget = monthlyIncome * 0.5
+        let needsBudget = monthlyIncome * 0.5
         const wantsBudget = monthlyIncome * 0.3
 
-        // Allocate needs budget
-        const totalNeedsSpending = needs.reduce((sum, p) => sum + p.monthly_spend, 0)
-        needs.forEach(pattern => {
-          const ratio = totalNeedsSpending > 0 ? pattern.monthly_spend / totalNeedsSpending : 0
+        // Allocate needs budget, ensuring floors are met
+        const totalNeedsSpending = needsPatterns.reduce((sum, p) => sum + p.monthly_spend, 0)
+        needsPatterns.forEach(pattern => {
+          const floor = getCategoryFloor(pattern.category_name)
+          let recommendedAmount = needsBudget * (totalNeedsSpending > 0 ? pattern.monthly_spend / totalNeedsSpending : 0)
+          let reasoning = generateReasoning(pattern, "need")
+
+          if (recommendedAmount < floor) {
+            recommendedAmount = floor
+            reasoning = generateReasoning(pattern, "floor")
+          }
+
           categories.push({
             id: pattern.category_id,
             name: pattern.category_name,
-            recommended_amount: needsBudget * ratio,
+            recommended_amount: recommendedAmount,
             confidence_score: calculateConfidenceScore(pattern),
-            reasoning: generateReasoning(pattern, "need")
+            reasoning: reasoning
           })
         })
 
         // Allocate wants budget
-        const totalWantsSpending = wants.reduce((sum, p) => sum + p.monthly_spend, 0)
-        wants.forEach(pattern => {
+        const totalWantsSpending = wantsPatterns.reduce((sum, p) => sum + p.monthly_spend, 0)
+        wantsPatterns.forEach(pattern => {
           const ratio = totalWantsSpending > 0 ? pattern.monthly_spend / totalWantsSpending : 0
           categories.push({
             id: pattern.category_id,
@@ -264,15 +325,23 @@ export async function generateBudgetRecommendation(
         break
 
       case "zero-based":
-        // Allocate every dollar with priority on essential expenses
+        // Allocate every dollar with priority on essential expenses, respecting floors
         let remainingBudget = monthlyIncome - savingsTarget
         const prioritizedPatterns = [...patterns].sort((a, b) => 
           (isNeedCategory(b.category_name) ? 1 : 0) - (isNeedCategory(a.category_name) ? 1 : 0)
         )
 
         prioritizedPatterns.forEach(pattern => {
-          const monthlyAmount = pattern.monthly_spend
-          const allocated = Math.min(monthlyAmount, remainingBudget)
+          const floor = getCategoryFloor(pattern.category_name)
+          const historicalSpend = pattern.monthly_spend
+          const targetAmount = Math.max(historicalSpend, floor)
+          const allocated = Math.min(targetAmount, remainingBudget)
+          let reasoning = generateReasoning(pattern, "zero-based")
+
+          if (allocated >= floor && historicalSpend < floor) {
+            reasoning = generateReasoning(pattern, "floor")
+          }
+
           remainingBudget -= allocated
 
           categories.push({
@@ -280,7 +349,7 @@ export async function generateBudgetRecommendation(
             name: pattern.category_name,
             recommended_amount: allocated,
             confidence_score: calculateConfidenceScore(pattern),
-            reasoning: generateReasoning(pattern, "zero-based")
+            reasoning: reasoning
           })
         })
         break
@@ -426,7 +495,7 @@ export async function generateBudgetRecommendation(
  */
 export async function getSavedBudgetRecommendations() {
   try {
-    const user = await getCurrentUser()
+    const user = await getAuthenticatedUser()
     if (!user) {
       redirect("/login")
     }

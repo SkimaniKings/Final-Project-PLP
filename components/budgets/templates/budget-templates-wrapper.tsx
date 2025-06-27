@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button"
 import { BudgetTemplateCard } from "./budget-template-card"
 import { LIFE_EVENT_TEMPLATES } from "@/lib/budget/templates/life-events"
 import { LIFESTYLE_TEMPLATES } from "@/lib/budget/templates/lifestyle"
+import { useMemo } from "react"
+import { v4 as uuidv4 } from "uuid"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { useToast } from "@/hooks/use-toast"
 import { createBudget, getBudgetById } from "@/app/actions/budgets"
@@ -19,6 +21,25 @@ export function BudgetTemplatesWrapper() {
   const [isLoading, setIsLoading] = useState(false)
   const [showDialog, setShowDialog] = useState(false)
 
+  // Build deduplicated versions of template arrays (react keys must be unique)
+  const uniqueLifestyleTemplates = useMemo(() => {
+    const seen = new Set<string>()
+    return LIFESTYLE_TEMPLATES.filter(t => {
+      if (seen.has(t.id)) return false
+      seen.add(t.id)
+      return true
+    })
+  }, [])
+
+  const uniqueLifeEventTemplates = useMemo(() => {
+    const seen = new Set<string>()
+    return LIFE_EVENT_TEMPLATES.filter(t => {
+      if (seen.has(t.id)) return false
+      seen.add(t.id)
+      return true
+    })
+  }, [])
+
   const handleApplyTemplate = async () => {
     if (!selectedTemplate) return
 
@@ -28,13 +49,18 @@ export function BudgetTemplatesWrapper() {
       if (!template) throw new Error("Template not found")
 
       // Prepare budget data from template
-      const defaultIncome = 5000; // Default income amount
+      // Determine template base amount (sum of category amounts or fallback)
+      const defaultIncome = template.categories.reduce((acc, c) => acc + ((c as any).amount ?? 0), 0) || 5000; // fallback
       
       // Format the categories correctly for the API - only include main categories
-      const formattedCategories = template.categories.map(cat => ({
-        name: cat.name,
-        amount_allocated: Math.round((cat.percentage / 100) * defaultIncome),
-      }));
+      const formattedCategories = template.categories.map(cat => {
+        return {
+          id: uuidv4(),
+          name: cat.name,
+          amount: (cat as any).amount ?? 0,
+          subcategories: [],
+        }
+      });
       
       const newBudgetData = {
         name: `${template.name} Budget`,
@@ -86,7 +112,7 @@ export function BudgetTemplatesWrapper() {
               <TabsTrigger value="lifestyle" className="flex-1">Lifestyle</TabsTrigger>
             </TabsList>
             <TabsContent value="life-events">
-              {LIFE_EVENT_TEMPLATES.slice(0, 3).map(template => (
+              {uniqueLifeEventTemplates.map(template => (
                 <BudgetTemplateCard
                   key={template.id}
                   template={template}
@@ -96,7 +122,7 @@ export function BudgetTemplatesWrapper() {
               ))}
             </TabsContent>
             <TabsContent value="lifestyle">
-              {LIFESTYLE_TEMPLATES.slice(0, 3).map(template => (
+              {uniqueLifestyleTemplates.map(template => (
                 <BudgetTemplateCard
                   key={template.id}
                   template={template}

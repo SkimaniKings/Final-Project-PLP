@@ -7,16 +7,16 @@ export async function GET(request: NextRequest) {
     
     // Create a Supabase client
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     
-    if (!supabaseUrl || !supabaseKey) {
-      return NextResponse.json({ 
-        success: false, 
-        error: "Missing Supabase credentials" 
+    if (!supabaseUrl || !supabaseServiceKey) {
+      return NextResponse.json({
+        success: false,
+        error: "Missing Supabase URL or Service Role Key"
       }, { status: 500 });
     }
     
-    const supabase = createClient(supabaseUrl, supabaseKey);
+    const supabase = createClient(supabaseUrl, supabaseServiceKey);
     
     // First, let's load and execute our fix_watchlist_issues function
     console.log("Loading and executing fix_watchlist_issues function...");
@@ -95,6 +95,15 @@ export async function GET(request: NextRequest) {
         ALTER TABLE IF EXISTS public.debts ADD COLUMN IF NOT EXISTS interest_rate NUMERIC DEFAULT 0;
         ALTER TABLE IF EXISTS public.debts ADD COLUMN IF NOT EXISTS minimum_payment NUMERIC DEFAULT 0;
         ALTER TABLE IF EXISTS public.debts ADD COLUMN IF NOT EXISTS loan_term INTEGER;
+
+        -- Add all required columns to budgets if they don't exist
+        ALTER TABLE IF EXISTS public.budgets ADD COLUMN IF NOT EXISTS amount NUMERIC NOT NULL DEFAULT 0;
+
+        -- Add all required columns to budget_categories if they don't exist
+        ALTER TABLE IF EXISTS public.budget_categories ADD COLUMN IF NOT EXISTS name TEXT;
+        ALTER TABLE IF EXISTS public.budget_categories ADD COLUMN IF NOT EXISTS amount_allocated NUMERIC;
+        ALTER TABLE IF EXISTS public.budget_categories ADD COLUMN IF NOT EXISTS parent_category_id UUID;
+        ALTER TABLE IF EXISTS public.budget_categories ADD COLUMN IF NOT EXISTS color TEXT;
         
         -- Add split expense columns to expenses table
         ALTER TABLE IF EXISTS public.expenses ADD COLUMN IF NOT EXISTS split_with_name TEXT;

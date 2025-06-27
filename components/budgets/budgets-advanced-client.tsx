@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useMemo } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { LineChart, Target, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -53,6 +53,13 @@ export function BudgetsAdvancedClient({
     };
   });
   
+  // Derive categories of selected budget
+  // keeping categories logic in case needed elsewhere
+  const selectedBudgetCategories = useMemo(() => {
+    const sel = budgets.find(b => b.id === selectedBudgetId)
+    return sel?.categories ?? []
+  }, [selectedBudgetId, budgets])
+
   // Handle budget selection change
   const handleBudgetChange = (newBudgetId: string) => {
     console.log('Parent component: Budget selection changed to:', newBudgetId)
@@ -178,11 +185,7 @@ export function BudgetsAdvancedClient({
                 </Select>
               )}
             </div>
-            <BudgetDashboard
-              budgetId={selectedBudgetId}
-              categories={categories || []}
-              currentMembers={[]}
-            />
+            <BudgetDashboard key={selectedBudgetId} budgetId={selectedBudgetId} />
           </div>
         </div>
       ) : (
