@@ -10,18 +10,8 @@ import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { getCurrencyRates } from "@/app/actions/currency-rates"
+import { CURRENCIES } from "@/lib/currencies"
 import { formatCurrency } from "@/lib/utils"
-
-const CURRENCIES = [
-  { code: "USD", name: "US Dollar", symbol: "$" },
-  { code: "EUR", name: "Euro", symbol: "€" },
-  { code: "GBP", name: "British Pound", symbol: "£" },
-  { code: "JPY", name: "Japanese Yen", symbol: "¥" },
-  { code: "CAD", name: "Canadian Dollar", symbol: "C$" },
-  { code: "AUD", name: "Australian Dollar", symbol: "A$" },
-  { code: "CHF", name: "Swiss Franc", symbol: "Fr" },
-  { code: "CNY", name: "Chinese Yuan", symbol: "¥" },
-]
 
 // Mock historical data for the chart
 const generateHistoricalData = (baseRate: number) => {
@@ -56,11 +46,26 @@ export function CurrencyConverter() {
   useEffect(() => {
     const fetchRates = async () => {
       try {
-        const data = await getCurrencyRates()
-        setRates(data)
-        setLoading(false)
+        const ratesData = await getCurrencyRates()
+        const formattedRates = ratesData.reduce((acc, rate) => {
+          // The type definition for CurrencyRate is in @/types/income
+          // and includes target_currency and rate.
+          if (rate.target_currency) {
+            acc[rate.target_currency] = rate.rate
+          }
+          return acc
+        }, {} as Record<string, number>)
+
+        // The base currency is USD, so its rate relative to itself is 1.
+        if (!formattedRates.USD) {
+          formattedRates.USD = 1
+        }
+        setRates(formattedRates)
       } catch (error) {
         console.error("Error fetching currency rates:", error)
+        // Set empty rates on error to avoid breaking the app, but keep USD base.
+        setRates({ USD: 1 })
+      } finally {
         setLoading(false)
       }
     }

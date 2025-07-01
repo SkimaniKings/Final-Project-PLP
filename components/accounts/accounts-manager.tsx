@@ -37,6 +37,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { formatCurrency } from "@/lib/utils/formatting"
 import { useToast } from "@/hooks/use-toast"
 import { createAccount, updateAccount, deleteAccount } from "@/app/actions/accounts"
+import { CURRENCIES } from "@/lib/currencies"
 import { Plus, Edit, Trash2, Loader2, Search, CreditCard, Wallet, Building, PiggyBank, DollarSign, ArrowUpDown, Filter, RefreshCw, ExternalLink, BarChart, Eye } from "lucide-react"
 
 // Define account types for better type safety
@@ -801,12 +802,11 @@ export function AccountsManager({ initialAccounts }: AccountsManagerProps) {
                     <SelectValue placeholder="Select currency" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="USD">USD - US Dollar</SelectItem>
-                    <SelectItem value="EUR">EUR - Euro</SelectItem>
-                    <SelectItem value="GBP">GBP - British Pound</SelectItem>
-                    <SelectItem value="CAD">CAD - Canadian Dollar</SelectItem>
-                    <SelectItem value="AUD">AUD - Australian Dollar</SelectItem>
-                    <SelectItem value="JPY">JPY - Japanese Yen</SelectItem>
+                    {CURRENCIES.map((currency) => (
+                      <SelectItem key={currency.code} value={currency.code}>
+                        {currency.code} - {currency.name}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

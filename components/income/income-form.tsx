@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { createIncome, updateIncome } from "@/app/actions/income"
 import { getIncomeCategories } from "@/app/actions/income"
-// We'll use a default list of currencies instead of the utility function that requires rates
+import { CURRENCIES } from "@/lib/currencies"
 import type { Income, IncomeCategory, IncomeRecurrenceFrequency, TaxType } from "@/app/actions/income"
 import { AlertCircle, CheckCircle2, Loader2, HelpCircle, DollarSign, Calendar, AlarmClock, BarChart } from "lucide-react"
 import { useToast } from "@/components/ui/use-toast"
@@ -35,7 +35,6 @@ interface IncomeFormProps {
 export function IncomeForm({ income, isEditing = false }: IncomeFormProps) {
   const router = useRouter()
   const { toast } = useToast()
-  const [availableCurrencies, setAvailableCurrencies] = useState<string[]>(["USD", "EUR", "GBP", "CAD", "AUD", "JPY"])
   const [loading, setLoading] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<boolean>(false)
@@ -108,10 +107,7 @@ export function IncomeForm({ income, isEditing = false }: IncomeFormProps) {
     loadCategories()
   }, [])
   
-  // Set default currencies
-  useEffect(() => {
-    setAvailableCurrencies(["USD", "EUR", "GBP", "CAD", "AUD", "JPY", "CNY", "INR", "BRL", "MXN", "SGD", "CHF", "HKD", "KRW", "NZD"])
-  }, [])
+  
   
   // Calculate monthly equivalent amount based on recurrence
   const calculateMonthlyEquivalent = useCallback((amt: number, rec: IncomeRecurrenceFrequency): number => {
@@ -344,9 +340,9 @@ export function IncomeForm({ income, isEditing = false }: IncomeFormProps) {
                   <SelectValue placeholder="Select currency" />
                 </SelectTrigger>
                 <SelectContent>
-                  {availableCurrencies.map((currency) => (
-                    <SelectItem key={currency} value={currency}>
-                      {currency}
+                  {CURRENCIES.map((currency) => (
+                    <SelectItem key={currency.code} value={currency.code}>
+                      {currency.code} - {currency.name}
                     </SelectItem>
                   ))}
                 </SelectContent>
