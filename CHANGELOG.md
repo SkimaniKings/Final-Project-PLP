@@ -1,5 +1,20 @@
 # Dripcheck Changelog
 
+## Recent Updates (July 2025)
+
+### Gamification System & UI Tweaks
+- Added XP Level progress bar and daily streak counter components.
+- Integrated gamification widgets into both desktop and mobile nav headers.
+- Implemented backend triggers, seed data, and Supabase RPC calls for awarding points and tracking streaks.
+- Fixed mis-named tables in migration scripts (`incomes`, `debts`, etc.).
+
+### Dashboard Cleanup
+- Removed time-period filter card and comparison dropdown from dashboard.
+- Deleted `TimeBasedFilters` import / usage in `dashboard/page.tsx`.
+- Scaffolded (but deferred) new `dashboard-container.tsx` for future client-side filtering.
+
+---
+
 ## Recent Updates (May 2025)
 
 ### Watchlist System Fixes

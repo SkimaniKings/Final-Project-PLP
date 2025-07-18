@@ -13,7 +13,7 @@ import { DashboardShell } from "@/components/dashboard/dashboard-shell"
 import { DashboardCards } from "@/components/dashboard/dashboard-cards"
 import { FinancialHealthScore } from "@/components/dashboard/financial-health-score"
 import { FinancialAssistant } from "@/components/dashboard/financial-assistant"
-import { TimeBasedFilters } from "@/components/dashboard/time-based-filters"
+
 import { FinancialCalendar } from "@/components/dashboard/financial-calendar"
 import { SankeyDiagram } from "@/components/dashboard/sankey-diagram"
 import { NetWorthTimeline } from "@/components/dashboard/net-worth-timeline"
@@ -169,7 +169,7 @@ export default async function DashboardPage() {
             <h1 className="text-3xl font-bold tracking-tight">Dashboard</h1>
             <p className="text-muted-foreground">Your financial overview and insights</p>
           </div>
-          <TimeBasedFilters />
+
         </div>
 
         {/* Financial Overview Cards */}

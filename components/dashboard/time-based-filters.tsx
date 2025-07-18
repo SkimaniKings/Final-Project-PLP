@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { CalendarIcon, ChevronDown } from "lucide-react"
+import { CalendarIcon } from "lucide-react"
 import { format, subDays, subMonths, subYears } from "date-fns"
 
 import { Button } from "@/components/ui/button"
@@ -230,26 +230,10 @@ export function TimeBasedFilters({
             </div>
           </TabsContent>
         </Tabs>
-
-        <div className="mt-4 flex items-center justify-between">
-          <div className="text-sm text-muted-foreground">
-            Current: <span className="font-medium text-foreground">{selectedRange.label}</span>
-          </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm">
-                Compare to <ChevronDown className="ml-1 h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem>Previous period</DropdownMenuItem>
-              <DropdownMenuItem>Same period last year</DropdownMenuItem>
-              <DropdownMenuItem>Year to date</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+        <div className="mt-4 text-sm text-muted-foreground">
+          Current: <span className="font-medium text-foreground">{selectedRange.label}</span>
         </div>
       </CardContent>
     </Card>
   )
 }
-
