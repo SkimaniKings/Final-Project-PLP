@@ -1,8 +1,10 @@
 "use client"
 
-import React, { useState, RefObject } from "react"
+import React, { RefObject } from "react"
 import Link from "next/link"
-import { Menu, Search, Bell, X } from "lucide-react"
+import { Menu, Bell } from "lucide-react"
+import LevelProgress from "@/components/gamification/LevelProgress"
+import StreakCounter from "@/components/gamification/StreakCounter"
 import { Button } from "@/components/ui/button"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { UserAvatar } from "@/components/user/user-avatar"
@@ -19,7 +21,6 @@ import { LogOut, Settings, User } from "lucide-react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { useRouter } from "next/navigation"
 import { cn } from "@/lib/utils"
-import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { NotificationBell } from "@/components/notifications/notification-bell"
 
@@ -36,23 +37,11 @@ export function TopNavigation({
 }: TopNavigationProps) {
   const router = useRouter()
   const supabase = createClientComponentClient()
-  const [searchQuery, setSearchQuery] = useState("")
-  const [isSearchOpen, setIsSearchOpen] = useState(false)
 
   const handleSignOut = async () => {
     await supabase.auth.signOut()
     router.push("/login")
     router.refresh()
-  }
-
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault()
-    // Implement search logic here
-    console.log("Search query:", searchQuery)
-    // Close search on mobile after submitting
-    if (window.innerWidth < 768) {
-      setIsSearchOpen(false)
-    }
   }
 
   return (
@@ -81,36 +70,14 @@ export function TopNavigation({
         </div>
         
         <div className="flex items-center gap-2">
-          {/* Search for larger screens */}
-          <form onSubmit={handleSearch} className="relative hidden md:block">
-            <Search className="absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              type="search"
-              placeholder="Search..."
-              className="pl-8 pr-2 w-[180px] lg:w-[240px] rounded-md bg-muted/50 border-muted focus-visible:ring-primary/30"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              aria-label="Search"
-            />
-          </form>
-
-          {/* Mobile search toggle */}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 md:hidden hover:bg-muted transition-colors duration-200"
-            onClick={() => setIsSearchOpen(!isSearchOpen)}
-            aria-label={isSearchOpen ? "Close search" : "Open search"}
-          >
-            {isSearchOpen ? <X className="h-5 w-5" /> : <Search className="h-5 w-5" />}
-          </Button>
-
-          <div className="hidden md:block mr-2">
-            <ThemeToggle />
+          <div className="flex items-center gap-2">
+            <LevelProgress className="w-28" />
+            <StreakCounter />
+            <div className="hidden md:block mr-2">
+              <ThemeToggle />
+            </div>
+            <NotificationBell />
           </div>
-          
-          {/* Notifications */}
-          <NotificationBell />
           
           {/* User menu */}
           <DropdownMenu>
@@ -143,24 +110,6 @@ export function TopNavigation({
           </DropdownMenu>
         </div>
       </div>
-
-      {/* Mobile search bar - only visible when search is open */}
-      {isSearchOpen && (
-        <div className="px-4 py-2 border-t border-border md:hidden">
-          <form onSubmit={handleSearch} className="relative">
-            <Search className="absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              type="search"
-              placeholder="Search..."
-              className="pl-8 pr-2 w-full rounded-md bg-muted/50 border-muted focus-visible:ring-primary/30"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              aria-label="Search"
-              autoFocus
-            />
-          </form>
-        </div>
-      )}
     </header>
   )
 }

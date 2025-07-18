@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { createClient } from '@supabase/supabase-js';
-import { readFileSync } from 'fs';
+import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
@@ -23,34 +23,40 @@ async function applyMigrations() {
   try {
     console.log('Starting to apply migrations...');
     
-    // Apply schema fixes
-    const schemaFixPath = join(
+    // Dynamically collect all .sql files in migrations directory
+    const migrationsDir = join(__dirname, '..', 'supabase', 'migrations');
+    const allFiles: string[] = readdirSync(migrationsDir);
+    const migrations = allFiles
+      .filter((f) => f.endsWith('.sql'))
+      .sort() // alphabetical (timestamp prefix) order
+      .map((f) => join(migrationsDir, f));
+
       __dirname,
       '..',
       'supabase',
       'migrations',
       '20250531_fix_expenses_table.sql'
-    );
+
     
     // Apply missing columns
-    const missingColumnsPath = join(
+
       __dirname,
       '..',
       'supabase',
       'migrations',
       '20250531_add_missing_expense_columns.sql'
-    );
+
     
-    const taxPredictionsFixPath = join(
+
       __dirname,
       '..',
       'supabase',
       'migrations',
       '20250616_fix_tax_predictions_table.sql'
-    );
+
 
     // Read and apply all migrations
-    const migrations = [schemaFixPath, missingColumnsPath, taxPredictionsFixPath];
+
     
     for (const migrationPath of migrations) {
       console.log(`\nApplying migration: ${migrationPath}`);
