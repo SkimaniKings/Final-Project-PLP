@@ -843,7 +843,7 @@ export class DebtService {
       
       // Use the server-side API endpoint to update the debt
       console.log('Using server-side API to update debt');
-      console.log('Sending debt update request:', { debtId, ...debt });
+      console.log('Sending debt update request:', { debtId, debt });
       
       try {
         const response = await fetch('/api/debts/update', {
@@ -855,7 +855,7 @@ export class DebtService {
           credentials: 'include', // Include cookies for authentication
           body: JSON.stringify({
             debtId,
-            ...debt
+            debt: debt
           })
         });
         
@@ -944,8 +944,16 @@ export class DebtService {
       // Check if the response indicates success
       if (!response.ok) {
         const errorMessage = responseData?.message || responseData?.error || 'Failed to delete debt';
-        console.error('Error deleting debt:', errorMessage);
-        throw new Error(errorMessage);
+        console.error('Error deleting debt:', result);
+        
+        // Check if this is an authentication error
+        if (this.isAuthError(errorMessage)) {
+          console.error('Authentication error while deleting debt:', errorMessage);
+          this.redirectToLogin();
+          throw new Error(`Authentication error: ${errorMessage}`);
+        }
+        
+        throw new Error(`Error deleting debt: ${errorMessage}`);
       }
       
       // Verify the response contains success flag

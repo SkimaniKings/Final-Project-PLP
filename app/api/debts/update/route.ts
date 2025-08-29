@@ -34,15 +34,22 @@ export async function POST(request: NextRequest) {
     console.log('Received debt data:', debt)
     
     // Filter out fields that might not exist in the database schema
-    // Only include fields we know exist in the database
-    const debtUpdates = {
+    // Only include fields we know exist in the database and have values
+    const debtUpdates: any = {
       name: debt.name,
       type: debt.type,
       current_balance: debt.current_balance,
       interest_rate: debt.interest_rate,
       minimum_payment: debt.minimum_payment,
-      loan_term: debt.loan_term,
       due_date: debt.due_date
+    }
+    
+    // Only include optional fields if they have values
+    if (debt.loan_term !== undefined && debt.loan_term !== null) {
+      debtUpdates.loan_term = debt.loan_term
+    }
+    if (debt.start_date !== undefined && debt.start_date !== null) {
+      debtUpdates.created_at = debt.start_date
     }
     
     if (!debtId) {
@@ -124,7 +131,6 @@ export async function POST(request: NextRequest) {
             current_balance: debt.current_balance || 0,
             interest_rate: debt.interest_rate || 0,
             minimum_payment: debt.minimum_payment || 0,
-            loan_term: debt.loan_term || 0,
             due_date: debt.due_date,
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString()
@@ -147,7 +153,6 @@ export async function POST(request: NextRequest) {
                 current_balance: debt.current_balance,
                 interest_rate: debt.interest_rate,
                 minimum_payment: debt.minimum_payment,
-                loan_term: debt.loan_term,
                 due_date: debt.due_date,
                 updated_at: new Date().toISOString()
               })
@@ -233,16 +238,7 @@ export async function POST(request: NextRequest) {
     // Only include fields we know exist in the database
     const { data, error } = await supabaseAdmin
       .from('debts')
-      .update({
-        name: debtUpdates.name,
-        type: debtUpdates.type,
-        current_balance: debtUpdates.current_balance,
-        interest_rate: debtUpdates.interest_rate,
-        minimum_payment: debtUpdates.minimum_payment,
-        loan_term: debtUpdates.loan_term,
-        due_date: debtUpdates.due_date,
-        updated_at: new Date().toISOString()
-      })
+      .update(debtUpdates)
       .eq('id', debtId)
       .eq('user_id', userId)
       .select() // Add select() to return the updated record
