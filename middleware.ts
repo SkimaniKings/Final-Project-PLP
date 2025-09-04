@@ -38,18 +38,60 @@ export async function middleware(request: NextRequest) {
             return request.cookies.get(name)?.value
           },
           set(name: string, value: string, options: any) {
+            // Enhanced cookie options for cross-tab persistence
+            const enhancedOptions = {
+              httpOnly: true,
+              secure: process.env.NODE_ENV === 'production',
+              sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+              path: '/',
+              maxAge: 60 * 60 * 24 * 7, // 7 days
+              ...options,
+            }
+
+            // For production/Netlify, add domain configuration
+            if (process.env.NODE_ENV === 'production') {
+              enhancedOptions.secure = true
+              enhancedOptions.sameSite = 'none'
+              if (process.env.NEXT_PUBLIC_SITE_URL && process.env.NEXT_PUBLIC_SITE_URL !== '*.netlify.app') {
+                const domain = process.env.NEXT_PUBLIC_SITE_URL.replace(/^https?:\/\//, '').split('/')[0]
+                if (domain.includes('.netlify.app')) {
+                  (enhancedOptions as any).domain = '.netlify.app'
+                }
+              }
+            }
+
             response.cookies.set({
               name,
               value,
-              ...options,
+              ...enhancedOptions,
             })
           },
           remove(name: string, options: any) {
+            const removeOptions = {
+              httpOnly: true,
+              secure: process.env.NODE_ENV === 'production',
+              sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+              path: '/',
+              maxAge: 0,
+              ...options,
+            }
+
+            // For production/Netlify, add domain configuration
+            if (process.env.NODE_ENV === 'production') {
+              removeOptions.secure = true
+              removeOptions.sameSite = 'none'
+              if (process.env.NEXT_PUBLIC_SITE_URL && process.env.NEXT_PUBLIC_SITE_URL !== '*.netlify.app') {
+                const domain = process.env.NEXT_PUBLIC_SITE_URL.replace(/^https?:\/\//, '').split('/')[0]
+                if (domain.includes('.netlify.app')) {
+                  (removeOptions as any).domain = '.netlify.app'
+                }
+              }
+            }
+
             response.cookies.set({
               name,
               value: '',
-              ...options,
-              maxAge: 0,
+              ...removeOptions,
             })
           },
         },

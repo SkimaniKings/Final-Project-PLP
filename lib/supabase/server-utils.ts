@@ -39,10 +39,34 @@ const getCookie = async (name: string): Promise<string | undefined> => {
 const setCookie = async (name: string, value: string, options: Omit<CookieOptions, 'name' | 'value'> = {}): Promise<void> => {
   try {
     const cookieStore = await cookies()
+    
+    // Default options for Netlify deployment and cross-tab persistence
+    const defaultOptions = {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production', // Secure in production
+      sameSite: 'lax' as const, // Changed from default to 'lax' for better compatibility
+      path: '/', // App-wide access
+      maxAge: 60 * 60 * 24 * 7, // 7 days
+      ...options
+    }
+
+    // For production/Netlify, use more permissive settings for cross-tab sharing
+    if (process.env.NODE_ENV === 'production') {
+      defaultOptions.sameSite = 'none' as const
+      defaultOptions.secure = true
+      // Use Netlify domain if available
+      if (process.env.NEXT_PUBLIC_SITE_URL && process.env.NEXT_PUBLIC_SITE_URL !== '*.netlify.app') {
+        const domain = process.env.NEXT_PUBLIC_SITE_URL.replace(/^https?:\/\//, '').split('/')[0]
+        if (domain.includes('.netlify.app')) {
+          (defaultOptions as any).domain = '.netlify.app'
+        }
+      }
+    }
+
     await cookieStore.set({
       name,
       value,
-      ...options
+      ...defaultOptions
     } as any) // Type assertion for Next.js 14 compatibility
   } catch (error) {
     debug(`Error setting cookie ${name}:`, error)
@@ -84,18 +108,58 @@ export async function createServerSupabaseClient() {
           },
           set: async (name: string, value: string, options: any) => {
             try {
-              await setCookie(name, value, options)
+              // Enhanced cookie options for cross-tab persistence
+              const enhancedOptions = {
+                httpOnly: true,
+                secure: process.env.NODE_ENV === 'production',
+                sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+                path: '/',
+                maxAge: 60 * 60 * 24 * 7, // 7 days
+                ...options
+              }
+
+              // For production/Netlify, add domain configuration
+              if (process.env.NODE_ENV === 'production') {
+                enhancedOptions.secure = true
+                enhancedOptions.sameSite = 'none'
+                if (process.env.NEXT_PUBLIC_SITE_URL && process.env.NEXT_PUBLIC_SITE_URL !== '*.netlify.app') {
+                  const domain = process.env.NEXT_PUBLIC_SITE_URL.replace(/^https?:\/\//, '').split('/')[0]
+                  if (domain.includes('.netlify.app')) {
+                    (enhancedOptions as any).domain = '.netlify.app'
+                  }
+                }
+              }
+
+              await setCookie(name, value, enhancedOptions)
             } catch (error) {
               debug(`Error setting cookie ${name}:`, error)
             }
           },
           remove: async (name: string, options: any) => {
             try {
-              await setCookie(name, '', {
-                ...options,
+              const removeOptions = {
+                httpOnly: true,
+                secure: process.env.NODE_ENV === 'production',
+                sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+                path: '/',
                 maxAge: 0,
-                expires: new Date(0)
-              })
+                expires: new Date(0),
+                ...options
+              }
+
+              // For production/Netlify, add domain configuration
+              if (process.env.NODE_ENV === 'production') {
+                removeOptions.secure = true
+                removeOptions.sameSite = 'none'
+                if (process.env.NEXT_PUBLIC_SITE_URL && process.env.NEXT_PUBLIC_SITE_URL !== '*.netlify.app') {
+                  const domain = process.env.NEXT_PUBLIC_SITE_URL.replace(/^https?:\/\//, '').split('/')[0]
+                  if (domain.includes('.netlify.app')) {
+                    (removeOptions as any).domain = '.netlify.app'
+                  }
+                }
+              }
+
+              await setCookie(name, '', removeOptions)
             } catch (error) {
               debug(`Error removing cookie ${name}:`, error)
             }
