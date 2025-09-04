@@ -13,18 +13,12 @@ if ((!supabaseUrl || !supabaseAnonKey) && typeof window !== 'undefined') {
 // Create a memoized client to avoid recreating the client on every call
 let browserSupabaseClient: ReturnType<typeof createBrowserClient<Database>> | null = null
 
-// Storage keys for session persistence
-const SESSION_KEY = 'supabase.auth.token'
-const REFRESH_KEY = 'supabase.auth.refreshToken'
-
 /**
- * Enhanced client creation with better session handling and security
- * Uses getUser() for secure authentication and falls back to getSession() if needed
+ * Enhanced client creation with cross-tab session persistence
  */
 export function createClientSupabaseClient() {
   // Only create the client in browser environments
   if (typeof window === 'undefined') {
-    // Don't warn about server-side creation, just return null
     return null
   }
   
@@ -37,126 +31,138 @@ export function createClientSupabaseClient() {
   try {
     // Create a new client if one doesn't exist
     if (!browserSupabaseClient) {
-      // Create the client with session recovery and secure defaults
       browserSupabaseClient = createBrowserClient<Database>(
         supabaseUrl,
         supabaseAnonKey,
         {
           auth: {
             persistSession: true,
-            storage: typeof window !== 'undefined' ? window.localStorage : undefined,
+            storage: {
+              getItem: (key: string) => {
+                if (typeof window === 'undefined') return null
+                try {
+                  // Try localStorage first, then cookies as fallback
+                  const value = localStorage.getItem(key)
+                  if (value) return value
+                  
+                  // Fallback to cookies for cross-tab compatibility
+                  const cookies = document.cookie.split(';')
+                  for (const cookie of cookies) {
+                    const [cookieKey, cookieValue] = cookie.trim().split('=')
+                    if (cookieKey === key) {
+                      return decodeURIComponent(cookieValue)
+                    }
+                  }
+                  return null
+                } catch (error) {
+                  console.warn('Error getting auth storage:', error)
+                  return null
+                }
+              },
+              setItem: (key: string, value: string) => {
+                if (typeof window === 'undefined') return
+                try {
+                  // Store in both localStorage and cookies for cross-tab persistence
+                  localStorage.setItem(key, value)
+                  
+                  // Set cookie with proper attributes for cross-tab sharing
+                  const isProduction = process.env.NODE_ENV === 'production'
+                  const cookieOptions = [
+                    `${key}=${encodeURIComponent(value)}`,
+                    'path=/',
+                    'max-age=604800', // 7 days
+                    isProduction ? 'secure' : '',
+                    isProduction ? 'samesite=none' : 'samesite=lax'
+                  ].filter(Boolean).join('; ')
+                  
+                  document.cookie = cookieOptions
+                } catch (error) {
+                  console.warn('Error setting auth storage:', error)
+                }
+              },
+              removeItem: (key: string) => {
+                if (typeof window === 'undefined') return
+                try {
+                  localStorage.removeItem(key)
+                  // Remove cookie
+                  const isProduction = process.env.NODE_ENV === 'production'
+                  const cookieOptions = [
+                    `${key}=`,
+                    'path=/',
+                    'max-age=0',
+                    isProduction ? 'secure' : '',
+                    isProduction ? 'samesite=none' : 'samesite=lax'
+                  ].filter(Boolean).join('; ')
+                  
+                  document.cookie = cookieOptions
+                } catch (error) {
+                  console.warn('Error removing auth storage:', error)
+                }
+              }
+            },
             autoRefreshToken: true,
             detectSessionInUrl: true,
-            // Use PKCE flow for better security
             flowType: 'pkce',
-            // Add debug logging in development
             debug: process.env.NODE_ENV === 'development'
           },
           global: {
             headers: {
-              'X-Client-Info': 'supabase-js',
+              'X-Client-Info': 'supabase-js-cross-tab',
             },
           },
         }
       )
       
-      // Add auth state change listener after client creation with error handling
+      // Add auth state change listener for cross-tab synchronization
       if (browserSupabaseClient) {
-        browserSupabaseClient.auth.onAuthStateChange((event: string, session: any) => {
-          if (event === 'SIGNED_IN' && session) {
-            console.log('User signed in, session established')
-            // Store session in localStorage as a backup
+        browserSupabaseClient.auth.onAuthStateChange((event, session) => {
+          console.log('Auth state changed:', event, session?.user?.id ? 'User logged in' : 'No session')
+          
+          // Broadcast auth changes to other tabs via storage events
+          if (typeof window !== 'undefined') {
             try {
-              localStorage.setItem('supabase_auth_backup', JSON.stringify({
-                timestamp: new Date().toISOString(),
-                session_exists: true
-              }))
-            } catch (e) {
-              console.error('Failed to store session backup:', e)
+              const authEvent = {
+                type: 'auth_state_change',
+                event,
+                timestamp: Date.now(),
+                hasSession: !!session
+              }
+              
+              // Use a temporary localStorage item to trigger storage events in other tabs
+              localStorage.setItem('supabase_auth_event', JSON.stringify(authEvent))
+              localStorage.removeItem('supabase_auth_event')
+            } catch (error) {
+              console.warn('Error broadcasting auth state:', error)
             }
-          } else if (event === 'SIGNED_OUT') {
-            console.log('User signed out, session removed')
-            // Clear backup session data
-            try {
-              localStorage.removeItem('supabase_auth_backup')
-            } catch (e) {
-              console.error('Failed to remove session backup:', e)
-            }
-          } else if (event === 'TOKEN_REFRESHED') {
-            console.log('Token refreshed successfully')
-          } else if (event === 'USER_UPDATED') {
-            console.log('User updated')
-          } else if (event === 'PASSWORD_RECOVERY') {
-            console.log('Password recovery initiated')
           }
         })
         
-        // Add a global error handler to catch auth session missing errors
-        window.addEventListener('unhandledrejection', (event) => {
-          const error = event.reason
-          if (error && typeof error === 'object' && 'message' in error && 
-              typeof error.message === 'string' && 
-              error.message.includes('Auth session missing')) {
-            console.warn('Caught Auth session missing error, redirecting to login')
-            // Prevent the error from bubbling up
-            event.preventDefault()
-            
-            // Clear any invalid session state
-            if (browserSupabaseClient) {
-              browserSupabaseClient.auth.signOut().catch(e => {
-                console.error('Error signing out after session error:', e)
-              })
+        // Listen for auth state changes from other tabs
+        if (typeof window !== 'undefined') {
+          window.addEventListener('storage', (e) => {
+            if (e.key === 'supabase_auth_event' && e.newValue) {
+              try {
+                const authEvent = JSON.parse(e.newValue)
+                console.log('Received auth event from another tab:', authEvent.event)
+                
+                // If another tab signed out, refresh this tab's session
+                if (authEvent.event === 'SIGNED_OUT') {
+                  setTimeout(() => {
+                    window.location.reload()
+                  }, 100)
+                }
+                // If another tab signed in, refresh this tab to get the session
+                else if (authEvent.event === 'SIGNED_IN') {
+                  setTimeout(() => {
+                    window.location.reload()
+                  }, 100)
+                }
+              } catch (error) {
+                console.warn('Error handling auth event from other tab:', error)
+              }
             }
-            
-            // Redirect to login page after a short delay
-            setTimeout(() => {
-              window.location.href = '/login?error=session_expired'
-            }, 500)
-          }
-        })
-      }
-
-      // Add custom error handling for auth operations
-      if (browserSupabaseClient) {
-        // Wrap the getSession method to handle errors gracefully
-        const originalGetSession = browserSupabaseClient.auth.getSession.bind(browserSupabaseClient.auth)
-        browserSupabaseClient.auth.getSession = async () => {
-          try {
-            return await originalGetSession()
-          } catch (error: any) {
-            console.error('Error getting session:', error)
-            // Return a valid response with no session instead of throwing
-            return { data: { session: null }, error }
-          }
+          })
         }
-
-        // Wrap the refreshSession method to handle errors gracefully
-        const originalRefreshSession = browserSupabaseClient.auth.refreshSession.bind(browserSupabaseClient.auth)
-        browserSupabaseClient.auth.refreshSession = async () => {
-          try {
-            // Check if we have a session before trying to refresh
-            // Make sure browserSupabaseClient is still valid
-            if (!browserSupabaseClient) {
-              console.error('Supabase client is null when trying to refresh session')
-              return { data: { session: null, user: null }, error: new Error('Supabase client is null') }
-            }
-            
-            const { data } = await browserSupabaseClient.auth.getSession()
-            if (!data.session) {
-              console.log('No session to refresh')
-              return { data: { session: null, user: null }, error: null }
-            }
-            return await originalRefreshSession()
-          } catch (error: any) {
-            console.error('Error refreshing session:', error)
-            // Return a valid response instead of throwing
-            return { data: { session: null, user: null }, error }
-          }
-        }
-        
-        // Handle auth session missing errors through the onAuthStateChange event
-        // The onError method doesn't exist in the current version of Supabase JS client
-        // So we'll use the auth state change event to detect and handle errors
       }
     }
     

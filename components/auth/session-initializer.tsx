@@ -1,7 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { authPersistence } from '@/lib/auth/client-persistence'
+import { useEffect } from 'react'
 import { getClientSupabaseClient } from '@/lib/supabase/client'
 
 /**
@@ -9,75 +8,38 @@ import { getClientSupabaseClient } from '@/lib/supabase/client'
  * Ensures proper session restoration when the app loads, especially for new tabs
  */
 export function SessionInitializer() {
-  const [isInitialized, setIsInitialized] = useState(false)
-
   useEffect(() => {
-    let mounted = true
-
     const initializeSession = async () => {
       try {
         const supabase = getClientSupabaseClient()
-        if (!supabase) return
+        if (!supabase) {
+          console.warn('Supabase client not available')
+          return
+        }
 
-        // Check if we already have a valid session
-        const { data: { session } } = await supabase.auth.getSession()
+        // Check current session status
+        const { data: { session }, error } = await supabase.auth.getSession()
         
-        if (!session) {
-          // No session found, try to restore from localStorage
-          const restored = await authPersistence.forceSessionCheck()
-          if (restored) {
-            console.log('Session restored from localStorage for new tab')
-          }
+        if (error) {
+          console.warn('Error getting session:', error)
+          return
+        }
+
+        if (session) {
+          console.log('Session found on initialization:', session.user.id)
         } else {
-          // We have a session, ensure it's stored for cross-tab sync
-          authPersistence.storeSession(session)
+          console.log('No session found on initialization')
         }
 
-        // Listen for auth state changes and update localStorage
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-          if (!mounted) return
-
-          switch (event) {
-            case 'SIGNED_IN':
-              if (session) {
-                authPersistence.storeSession(session)
-                console.log('Session stored after sign in')
-              }
-              break
-            case 'SIGNED_OUT':
-              authPersistence.clearStoredSession()
-              console.log('Session cleared after sign out')
-              break
-            case 'TOKEN_REFRESHED':
-              if (session) {
-                authPersistence.storeSession(session)
-                console.log('Session updated after token refresh')
-              }
-              break
-          }
-        })
-
-        if (mounted) {
-          setIsInitialized(true)
-        }
-
-        // Cleanup subscription on unmount
-        return () => {
-          subscription.unsubscribe()
-        }
+        // The auth state change listener in the client will handle cross-tab sync
+        // No need for additional localStorage management here
+        
       } catch (error) {
         console.error('Error initializing session:', error)
-        if (mounted) {
-          setIsInitialized(true)
-        }
       }
     }
 
     initializeSession()
-
-    return () => {
-      mounted = false
-    }
   }, [])
 
   // This component doesn't render anything visible
