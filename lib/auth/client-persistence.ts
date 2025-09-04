@@ -89,11 +89,14 @@ export class AuthPersistence {
       if (event.key === AUTH_STORAGE_KEY) {
         // Session changed in another tab
         if (event.newValue) {
-          // New session available, refresh current tab
-          window.location.reload()
+          // New session available, try to restore it immediately
+          this.restoreSessionFromStorage()
         } else {
           // Session cleared in another tab, redirect to login
-          window.location.href = '/login'
+          this.clearStoredSession()
+          if (window.location.pathname !== '/login') {
+            window.location.href = '/login'
+          }
         }
       }
     })
@@ -102,12 +105,54 @@ export class AuthPersistence {
     this.supabase?.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_IN' && session) {
         this.storeSession(session)
+        // Broadcast session change to other tabs
+        this.broadcastSessionChange('SIGNED_IN')
       } else if (event === 'SIGNED_OUT') {
         this.clearStoredSession()
+        // Broadcast session change to other tabs
+        this.broadcastSessionChange('SIGNED_OUT')
       } else if (event === 'TOKEN_REFRESHED' && session) {
         this.storeSession(session)
       }
     })
+
+    // Check for existing session on page load
+    this.restoreSessionIfNeeded()
+  }
+
+  /**
+   * Broadcast session changes to other tabs
+   */
+  private broadcastSessionChange(event: 'SIGNED_IN' | 'SIGNED_OUT'): void {
+    if (typeof window === 'undefined') return
+    
+    try {
+      // Use a temporary storage event to notify other tabs
+      const eventKey = 'dripchecks_auth_event'
+      localStorage.setItem(eventKey, JSON.stringify({ event, timestamp: Date.now() }))
+      // Remove immediately to trigger storage event
+      localStorage.removeItem(eventKey)
+    } catch (error) {
+      console.warn('Failed to broadcast session change:', error)
+    }
+  }
+
+  /**
+   * Restore session directly from localStorage without async checks
+   */
+  private async restoreSessionFromStorage(): Promise<void> {
+    const storedSession = this.getStoredSession()
+    if (!storedSession) return
+
+    try {
+      await this.supabase!.auth.setSession({
+        access_token: storedSession.access_token,
+        refresh_token: storedSession.refresh_token
+      })
+    } catch (error) {
+      console.warn('Failed to restore session from storage:', error)
+      this.clearStoredSession()
+    }
   }
 
   /**
@@ -119,29 +164,62 @@ export class AuthPersistence {
     try {
       // Check if we already have a valid session
       const { data: { session } } = await this.supabase!.auth.getSession()
-      if (session) return true
+      if (session && session.user) {
+        // Store the session to ensure cross-tab sync
+        this.storeSession(session)
+        return true
+      }
 
       // Try to restore from localStorage
       const storedSession = this.getStoredSession()
       if (!storedSession) return false
 
       // Attempt to set the session
-      const { error } = await this.supabase!.auth.setSession({
+      const { data, error } = await this.supabase!.auth.setSession({
         access_token: storedSession.access_token,
         refresh_token: storedSession.refresh_token
       })
 
-      if (error) {
+      if (error || !data.session) {
         console.warn('Failed to restore session:', error)
         this.clearStoredSession()
         return false
       }
 
+      // Update stored session with fresh data
+      this.storeSession(data.session)
       return true
     } catch (error) {
       console.warn('Error restoring session:', error)
       return false
     }
+  }
+
+  /**
+   * Force session check and restoration - useful for new tabs
+   */
+  async forceSessionCheck(): Promise<boolean> {
+    if (typeof window === 'undefined') return false
+
+    // Always try localStorage first for new tabs
+    const storedSession = this.getStoredSession()
+    if (storedSession) {
+      try {
+        const { data, error } = await this.supabase!.auth.setSession({
+          access_token: storedSession.access_token,
+          refresh_token: storedSession.refresh_token
+        })
+
+        if (!error && data.session) {
+          return true
+        }
+      } catch (error) {
+        console.warn('Force session check failed:', error)
+      }
+    }
+
+    // Fallback to regular session check
+    return this.restoreSessionIfNeeded()
   }
 }
 

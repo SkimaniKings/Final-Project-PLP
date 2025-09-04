@@ -52,11 +52,15 @@ export async function middleware(request: NextRequest) {
             if (process.env.NODE_ENV === 'production') {
               enhancedOptions.secure = true
               enhancedOptions.sameSite = 'none'
-              if (process.env.NEXT_PUBLIC_SITE_URL && process.env.NEXT_PUBLIC_SITE_URL !== '*.netlify.app') {
-                const domain = process.env.NEXT_PUBLIC_SITE_URL.replace(/^https?:\/\//, '').split('/')[0]
-                if (domain.includes('.netlify.app')) {
-                  (enhancedOptions as any).domain = '.netlify.app'
-                }
+              
+              // Get the current hostname from the request
+              const hostname = request.headers.get('host') || ''
+              
+              // Set domain for Netlify apps
+              if (hostname.includes('.netlify.app')) {
+                (enhancedOptions as any).domain = '.netlify.app'
+              } else if (process.env.AUTH_COOKIE_DOMAIN) {
+                (enhancedOptions as any).domain = process.env.AUTH_COOKIE_DOMAIN
               }
             }
 
@@ -80,11 +84,15 @@ export async function middleware(request: NextRequest) {
             if (process.env.NODE_ENV === 'production') {
               removeOptions.secure = true
               removeOptions.sameSite = 'none'
-              if (process.env.NEXT_PUBLIC_SITE_URL && process.env.NEXT_PUBLIC_SITE_URL !== '*.netlify.app') {
-                const domain = process.env.NEXT_PUBLIC_SITE_URL.replace(/^https?:\/\//, '').split('/')[0]
-                if (domain.includes('.netlify.app')) {
-                  (removeOptions as any).domain = '.netlify.app'
-                }
+              
+              // Get the current hostname from the request
+              const hostname = request.headers.get('host') || ''
+              
+              // Set domain for Netlify apps
+              if (hostname.includes('.netlify.app')) {
+                (removeOptions as any).domain = '.netlify.app'
+              } else if (process.env.AUTH_COOKIE_DOMAIN) {
+                (removeOptions as any).domain = process.env.AUTH_COOKIE_DOMAIN
               }
             }
 

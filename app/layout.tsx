@@ -6,6 +6,7 @@ import { Providers } from "./providers"
 import { ErrorHandler } from "@/components/error/error-handler"
 import { CookieCleaner } from "@/components/error/cookie-cleaner"
 import { ClientIdManager } from "@/components/client-id-manager"
+import { SessionInitializer } from "@/components/auth/session-initializer"
 import GoogleAnalytics from "./components/GoogleAnalytics"
 import "./globals.css"
 import {
@@ -109,6 +110,8 @@ export default function RootLayout({
         {/* Cookie cleaner runs first to fix cookie parsing issues */}
         <CookieCleaner />
         <ClientIdManager />
+        {/* Session initializer for cross-tab persistence */}
+        <SessionInitializer />
         <Providers>
           {/* Error handler to capture console errors */}
           <ErrorHandler />

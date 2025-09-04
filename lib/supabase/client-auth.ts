@@ -20,8 +20,8 @@ export async function getAuthenticatedUser() {
     if (userError || !user) {
       console.warn('Failed to get user, attempting session restoration:', userError?.message);
       
-      // Try to restore session from localStorage
-      const restored = await authPersistence.restoreSessionIfNeeded();
+      // Try to force restore session from localStorage (better for new tabs)
+      const restored = await authPersistence.forceSessionCheck();
       if (restored) {
         // Try getting user again after restoration
         const { data: { user: restoredUser } } = await supabase.auth.getUser();
@@ -30,7 +30,19 @@ export async function getAuthenticatedUser() {
       
       // Fall back to getSession if getUser fails
       const { data: { session } } = await supabase.auth.getSession();
-      return session?.user || null;
+      if (session?.user) {
+        // Store the session for cross-tab persistence
+        authPersistence.storeSession(session);
+        return session.user;
+      }
+      
+      return null;
+    }
+
+    // If we have a user, ensure session is stored for cross-tab sync
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session) {
+      authPersistence.storeSession(session);
     }
 
     return user;
@@ -39,7 +51,7 @@ export async function getAuthenticatedUser() {
     
     // As a last resort, try to restore from localStorage
     try {
-      const restored = await authPersistence.restoreSessionIfNeeded();
+      const restored = await authPersistence.forceSessionCheck();
       if (restored) {
         const supabase = getClientSupabaseClient();
         const { data: { user } } = await supabase!.auth.getUser();
