@@ -28,7 +28,22 @@ export function SessionInitializer() {
         if (session) {
           console.log('Session found on initialization:', session.user.id)
         } else {
-          console.log('No session found on initialization')
+          console.log('No session found on initialization, attempting to restore...')
+          
+          // Try to refresh session in case it exists in storage but not loaded
+          try {
+            await supabase.auth.refreshSession()
+            
+            // Check again after refresh attempt
+            const { data: { refreshedSession } } = await supabase.auth.getSession()
+            if (refreshedSession) {
+              console.log('Session successfully restored on new tab:', refreshedSession.user.id)
+            } else {
+              console.log('No session available to restore')
+            }
+          } catch (refreshError) {
+            console.warn('Error attempting to refresh session:', refreshError)
+          }
         }
 
         // The auth state change listener in the client will handle cross-tab sync

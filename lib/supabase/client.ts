@@ -76,6 +76,13 @@ export function createClientSupabaseClient() {
                   ].filter(Boolean).join('; ')
                   
                   document.cookie = cookieOptions
+                  
+                  // Broadcast session update to other tabs
+                  window.dispatchEvent(new StorageEvent('storage', {
+                    key: 'supabase_session_update',
+                    newValue: JSON.stringify({ timestamp: Date.now(), action: 'session_updated' }),
+                    storageArea: localStorage
+                  }))
                 } catch (error) {
                   console.warn('Error setting auth storage:', error)
                 }
@@ -95,6 +102,13 @@ export function createClientSupabaseClient() {
                   ].filter(Boolean).join('; ')
                   
                   document.cookie = cookieOptions
+                  
+                  // Broadcast session removal to other tabs
+                  window.dispatchEvent(new StorageEvent('storage', {
+                    key: 'supabase_session_update',
+                    newValue: JSON.stringify({ timestamp: Date.now(), action: 'session_removed' }),
+                    storageArea: localStorage
+                  }))
                 } catch (error) {
                   console.warn('Error removing auth storage:', error)
                 }
@@ -118,19 +132,34 @@ export function createClientSupabaseClient() {
         browserSupabaseClient.auth.onAuthStateChange((event, session) => {
           console.log('Auth state changed:', event, session?.user?.id ? 'User logged in' : 'No session')
           
-          // Broadcast auth changes to other tabs via storage events
+          // Handle cross-tab synchronization without forced refreshes
           if (typeof window !== 'undefined') {
             try {
               const authEvent = {
                 type: 'auth_state_change',
                 event,
                 timestamp: Date.now(),
-                hasSession: !!session
+                hasSession: !!session,
+                userId: session?.user?.id || null
               }
               
-              // Use a temporary localStorage item to trigger storage events in other tabs
+              // Store the auth event for other tabs to pick up
               localStorage.setItem('supabase_auth_event', JSON.stringify(authEvent))
-              localStorage.removeItem('supabase_auth_event')
+              
+              // Clean up the event after a short delay
+              setTimeout(() => {
+                try {
+                  const currentEvent = localStorage.getItem('supabase_auth_event')
+                  if (currentEvent) {
+                    const parsed = JSON.parse(currentEvent)
+                    if (parsed.timestamp === authEvent.timestamp) {
+                      localStorage.removeItem('supabase_auth_event')
+                    }
+                  }
+                } catch (e) {
+                  // Ignore cleanup errors
+                }
+              }, 1000)
             } catch (error) {
               console.warn('Error broadcasting auth state:', error)
             }
@@ -139,26 +168,63 @@ export function createClientSupabaseClient() {
         
         // Listen for auth state changes from other tabs
         if (typeof window !== 'undefined') {
-          window.addEventListener('storage', (e) => {
+          window.addEventListener('storage', async (e) => {
             if (e.key === 'supabase_auth_event' && e.newValue) {
               try {
                 const authEvent = JSON.parse(e.newValue)
                 console.log('Received auth event from another tab:', authEvent.event)
                 
-                // If another tab signed out, refresh this tab's session
+                // Handle sign out from other tabs
                 if (authEvent.event === 'SIGNED_OUT') {
-                  setTimeout(() => {
-                    window.location.reload()
-                  }, 100)
+                  // Check if we still have a session in this tab
+                  const { data: { session } } = await browserSupabaseClient!.auth.getSession()
+                  if (session) {
+                    // Sign out this tab as well
+                    await browserSupabaseClient!.auth.signOut()
+                    // Redirect to login
+                    window.location.href = '/login'
+                  }
                 }
-                // If another tab signed in, refresh this tab to get the session
-                else if (authEvent.event === 'SIGNED_IN') {
-                  setTimeout(() => {
-                    window.location.reload()
-                  }, 100)
+                // Handle sign in from other tabs - trigger session refresh
+                else if (authEvent.event === 'SIGNED_IN' && authEvent.userId) {
+                  // Check if we don't have a session in this tab
+                  const { data: { session } } = await browserSupabaseClient!.auth.getSession()
+                  if (!session) {
+                    // Try to refresh the session to pick up the new auth state
+                    await browserSupabaseClient!.auth.refreshSession()
+                    
+                    // Check again after refresh
+                    const { data: { newSession } } = await browserSupabaseClient!.auth.getSession()
+                    if (newSession) {
+                      console.log('Session restored from other tab login')
+                      // Redirect to dashboard if we're on login page
+                      if (window.location.pathname === '/login') {
+                        window.location.href = '/dashboard'
+                      }
+                    }
+                  }
                 }
               } catch (error) {
                 console.warn('Error handling auth event from other tab:', error)
+              }
+            }
+            
+            // Also listen for direct session updates
+            if (e.key === 'supabase_session_update' && e.newValue) {
+              try {
+                const updateEvent = JSON.parse(e.newValue)
+                if (updateEvent.action === 'session_updated') {
+                  // Another tab updated the session, refresh ours
+                  setTimeout(async () => {
+                    try {
+                      await browserSupabaseClient!.auth.refreshSession()
+                    } catch (error) {
+                      console.warn('Error refreshing session after update:', error)
+                    }
+                  }, 100)
+                }
+              } catch (error) {
+                console.warn('Error handling session update event:', error)
               }
             }
           })
