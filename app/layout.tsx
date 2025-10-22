@@ -8,6 +8,7 @@ import { CookieCleaner } from "@/components/error/cookie-cleaner"
 import { ClientIdManager } from "@/components/client-id-manager"
 import { SessionInitializer } from "@/components/auth/session-initializer"
 import GoogleAnalytics from "./components/GoogleAnalytics"
+import { GoogleTagManager, GTMNoScript } from "@/components/GoogleTagManager"
 import "./globals.css"
 import {
   Home,
@@ -105,8 +106,10 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
             <body className={inter.className}>
         <Suspense fallback={null}>
+          <GoogleTagManager />
           <GoogleAnalytics />
         </Suspense>
+        <GTMNoScript />
         {/* Cookie cleaner runs first to fix cookie parsing issues */}
         <CookieCleaner />
         <ClientIdManager />
